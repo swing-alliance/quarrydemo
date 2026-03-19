@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>矿山巡检系统 - AI 审核</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .loading-dots:after { content: ' .'; animation: dots 1s steps(5, end) infinite; }
+        @keyframes dots { 0%, 20% { content: ' .'; } 40% { content: ' ..'; } 60% { content: ' ...'; } 80%, 100% { content: ''; } }
+    </style>
+</head>
+<body class="bg-gray-100 p-4 md:p-8">
+    <div class="max-w-2xl mx-auto bg-white p-6 rounded-xl shadow-lg">
+        <h2 class="text-2xl font-bold mb-6 text-gray-800 flex items-center">
+            <span class="mr-2">⛏️</span> 矿山安全巡检提交
+        </h2>
+        
+        <form id="inspectionForm" class="space-y-4">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700">巡检日期</label>
+                    <input type="date" name="inspection_date" id="currentDate" required
+                        class="mt-1 block w-full border border-gray-300 rounded-md p-2 shadow-sm">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700">班次</label>
+                    <select name="shift" class="mt-1 block w-full border border-gray-300 rounded-md p-2 shadow-sm">
+                        <option value="早班">早班</option>
+                        <option value="中班">中班</option>
+                        <option value="晚班">晚班</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700">班组 ID</label>
+                    <input type="number" name="team_id" value="1" required class="mt-1 block w-full border border-gray-300 rounded-md p-2">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700">区域 ID</label>
+                    <input type="number" name="area_id" value="1" required class="mt-1 block w-full border border-gray-300 rounded-md p-2">
+                </div>
+            </div>
+
+            <div>
+                <label class="block text-sm font-medium text-gray-700">上传现场照片 (AI 将自动审核)</label>
+                <input type="file" name="photo" accept="image/*" required
+                    class="mt-1 block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:bg-blue-50 file:text-blue-700">
+            </div>
+
+            <button type="submit" id="submitBtn"
+                class="w-full bg-blue-600 text-white py-3 px-4 rounded-md font-bold hover:bg-blue-700 transition duration-200 disabled:bg-gray-400">
+                立即提交并开启 AI 审核
+            </button>
+        </form>
+
+        <div id="result" class="mt-6 hidden border-t pt-4">
+            <div id="statusBadge" class="inline-block px-3 py-1 rounded-full text-sm font-bold mb-2"></div>
+            <p id="messageText" class="text-gray-700 font-medium"></p>
+            <div id="aiAnalysis" class="mt-3 p-3 bg-gray-50 rounded border text-sm text-gray-600 italic whitespace-pre-wrap"></div>
+        </div>
+    </div>
+
+    <script>
+        // 设置默认日期为今天
+        document.getElementById('currentDate').valueAsDate = new Date();
+
+        const form = document.getElementById('inspectionForm');
+        const resultDiv = document.getElementById('result');
+        const statusBadge = document.getElementById('statusBadge');
+        const messageText = document.getElementById('messageText');
+        const aiAnalysis = document.getElementById('aiAnalysis');
+        const btn = document.getElementById('submitBtn');
+
+        form.onsubmit = async (e) => {
+            e.preventDefault();
+            
+            // UI 状态：开始分析
+            btn.disabled = true;
+            btn.innerHTML = '<span class="loading-dots">AI 正在深度分析图片中</span>';
+            resultDiv.classList.remove('hidden');
+            statusBadge.className = "inline-block px-3 py-1 rounded-full text-sm font-bold mb-2 bg-yellow-100 text-yellow-700";
+            statusBadge.innerText = "正在分析...";
+            messageText.innerText = "数据已上传至服务器，请稍候图片 AI 审核结果。";
+            aiAnalysis.innerText = "正在连接 DeepSeek Vision 引擎...";
+
+            const formData = new FormData(form);
+
+            try {
+                const response = await fetch('http://127.0.0.1:8000/inspect/', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                const resData = await response.json();
+
+                if (resData.code === 200) {
+                    // 成功：AI 通过
+                    statusBadge.className = "inline-block px-3 py-1 rounded-full text-sm font-bold mb-2 bg-green-100 text-green-700";
+                    statusBadge.innerText = "✅ 审核通过";
+                    messageText.innerText = `提交成功！记录 ID: ${resData.data.id}`;
+                    aiAnalysis.innerText = "AI 分析报告：\n" + (resData.ai_analysis || "图片符合安全规范。");
+                    form.reset();
+                    document.getElementById('currentDate').valueAsDate = new Date();
+                } else {
+                    // 失败：AI 驳回或系统错误
+                    statusBadge.className = "inline-block px-3 py-1 rounded-full text-sm font-bold mb-2 bg-red-100 text-red-700";
+                    statusBadge.innerText = "❌ 审核未通过";
+                    messageText.innerText = "提交被拒绝";
+                    aiAnalysis.innerText = "驳回原因：\n" + (resData.message || "未知错误");
+                }
+            } catch (error) {
+                statusBadge.className = "inline-block px-3 py-1 rounded-full text-sm font-bold mb-2 bg-gray-100 text-gray-700";
+                statusBadge.innerText = "⚠️ 网络异常";
+                messageText.innerText = "无法连接到后端。";
+                aiAnalysis.innerText = error.message;
+            } finally {
+                btn.disabled = false;
+                btn.innerText = '立即提交并开启 AI 审核';
+            }
+        };
+    </script>
+</body>
+</html>
